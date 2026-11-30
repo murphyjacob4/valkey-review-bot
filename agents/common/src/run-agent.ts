@@ -5,13 +5,14 @@ import type { Octokit } from '@octokit/rest';
 
 import { loadEnv, loadAssets, type AgentEnv } from './config.js';
 import { createOctokit, createTokenSource, type TokenSource } from './github-auth.js';
+import { createThreadResolver, type ThreadResolver } from './thread-resolver.js';
 import { createHeartbeat } from './heartbeat.js';
 import { prepareWorkspace, renderPrOverview, type PrContext } from './workspace.js';
 import { labelSuppressedPieces, loadGraduatedSkills, renderGraduatedSkills } from './graduated-skills.js';
 import { createStatusComment, type StatusComment } from './status-comment.js';
 import { ModelCallLimit, ReviewConversationManager, StreamStallRetryStrategy, textDelta } from './agent-loop.js';
 import { createConverseModel, createMantleModel, isMantleModel } from './models.js';
-import { isTerminalCallbackWired, type TerminalToolName } from './tools/gh.js';
+import { isTerminalCallbackWired, isThreadResolverWired, type TerminalToolName } from './tools/gh.js';
 
 /**
  * Shared bedrock-agentcore entrypoint + Strands loop.
@@ -40,6 +41,13 @@ export interface AssembleBaseOpts {
    * when they succeed, and that is how the run knows the review is done.
    */
   readonly onTerminal?: (tool: TerminalToolName, result: string) => void;
+  /** Pass this to assembleCommonTools too: true once the model call limit stopped the review. */
+  readonly callLimitReached?: () => boolean;
+  /**
+   * Pass this to assembleCommonTools too: it resolves the run's own fixed
+   * threads. Absent when the queue worker gave the run no grant.
+   */
+  readonly threadResolver?: ThreadResolver;
 }
 
 export type AssembleTools = (opts: AssembleBaseOpts) => Promise<readonly unknown[]>;
@@ -64,14 +72,18 @@ export const requestSchema = z.object({
   trigger_path: z.string().optional(),
   trigger_line: z.number().int().positive().optional(),
   // Automatic-review fields (receiver's pull_request path). trigger is
-  // "opened", "reopened", "ready_for_review" or "push" (new commits), and
-  // is absent on @mention runs; skip_drafts is the route's skipDrafts. An
+  // "opened", "reopened", "ready_for_review", "push" (new commits) or
+  // "base_changed", and is absent on @mention runs; skip_drafts is the
+  // route's skipDrafts. An
   // automatic review can wait a long time before it runs, so the run
   // checks again that the PR still wants it (see automaticReviewSkipReason
   // in workspace.ts). Any string is accepted, so a receiver that sends a
   // new trigger does not fail the run.
   trigger: z.string().optional(),
   skip_drafts: z.boolean().optional(),
+  // The queue worker's grant for resolving this run's own threads, and
+  // the resolver to present it to (webhook/src/invoker.ts).
+  thread_resolver: z.object({ function_name: z.string().min(1), grant: z.string().min(16).max(200) }).optional(),
 });
 
 export type Payload = z.infer<typeof requestSchema>;
@@ -87,6 +99,7 @@ export interface RunDeps {
   readonly createModel: (env: AgentEnv, modelId: string) => Model;
   readonly createHeartbeat: typeof createHeartbeat;
   readonly createTokenSource: typeof createTokenSource;
+  readonly createThreadResolver: typeof createThreadResolver;
   readonly createOctokit: typeof createOctokit;
   readonly prepareWorkspace: typeof prepareWorkspace;
   readonly loadGraduatedSkills: typeof loadGraduatedSkills;
@@ -103,6 +116,7 @@ const DEFAULT_DEPS: RunDeps = {
   createModel,
   createHeartbeat,
   createTokenSource,
+  createThreadResolver,
   createOctokit,
   prepareWorkspace,
   loadGraduatedSkills,
@@ -129,6 +143,7 @@ const TERMINAL_RETRY_MESSAGE = [
   'Do not continue in free text. If you found one or more evidence-backed findings, call `post_review` now.',
   'If no finding meets the evidence bar, call `skip_review` now with a one-sentence reason.',
   'You must call exactly one of `post_review` or `skip_review`.',
+  'If you did not finish reviewing the whole PR, say in the state summary what you did not reach, and set `full_review: false`; the state then records a partial review. Set the status from the findings you have.',
 ].join('\n');
 
 function isTool(value: unknown): value is Tool {
@@ -217,6 +232,9 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
     };
 
     let statusComment: StatusComment | undefined;
+    // Set when the model call limit stops the review; the terminal tools
+    // then record the state as a partial review.
+    let limitReached = false;
     // Everything below runs under this try, so a failure, or the
     // caller closing the stream early, still stops the status comment
     // timer and records how the run ended.
@@ -230,6 +248,10 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
       });
       await tokens.get(); // fail fast if the broker refuses this repo
       const octokit = deps.createOctokit(tokens);
+      const resolver = payload.thread_resolver;
+      const threadResolver = resolver
+        ? deps.createThreadResolver({ functionName: resolver.function_name, grant: resolver.grant, region: env.region })
+        : undefined;
 
       // Mention-triggered run: take over the receiver's ack comment.
       // The opener (or fallback notice) goes up before the slow
@@ -302,9 +324,14 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
         env,
         statusComment,
         onTerminal,
+        callLimitReached: () => limitReached,
+        ...(threadResolver ? { threadResolver } : {}),
       });
       if (!isTerminalCallbackWired(onTerminal)) {
         throw new Error('assembleTools did not pass onTerminal to assembleCommonTools, so the run could not tell when the review is done');
+      }
+      if (threadResolver && !isThreadResolverWired(threadResolver)) {
+        console.warn('[tools] assembleTools did not pass threadResolver to assembleCommonTools, so threads of fixed findings stay open');
       }
 
       yield { event: 'status', data: { phase: 'review', pr: `${ctx.owner}/${ctx.repo}#${ctx.prNumber}` } };
@@ -368,7 +395,10 @@ export function createReviewHandler(opts: ReviewHandlerOpts): (payload: Payload)
             if (outgoing) yield outgoing;
           }
           if (terminal.tool === null) {
-            if (callLimit.reached) console.warn(`[stream] model call limit (${env.maxIterations}) reached without a terminal tool`);
+            if (callLimit.cancelled) {
+              limitReached = true;
+              console.warn(`[stream] model call limit (${env.maxIterations}) reached without a terminal tool`);
+            }
             callLimit.reserve(TERMINAL_RETRY_CALLS);
             yield { event: 'status', data: { phase: 'terminal_retry' } };
             for await (const event of agent.stream(TERMINAL_RETRY_MESSAGE)) {

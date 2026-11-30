@@ -207,7 +207,7 @@ test('release lines are listed by the names backport.branches accepts', () => {
   const listed = [...overview.matchAll(/`([^`]+)` \(ref `upstream\/\1`/g)].map((m) => m[1]);
   assert.deepEqual(listed, ['9.0', '8.1']);
   const state = reviewStateSchema.parse({
-    status: 'needs_work', summary: 's', risk: 'low', risk_reason: 'r',
+    status: 'ready_for_human_review', summary: 's', risk: 'low', risk_reason: 'r',
     backport: { verdict: 'needed', branches: listed, reason: 'r' },
   });
   assert.equal(validateReviewState(state, releaseLines.map((r) => r.branch)), null);
@@ -219,8 +219,28 @@ test('the previous state is shown without its marker', () => {
   assert.ok(!overview.includes(STATE_MARKER));
 });
 
+test('the previous state is shown without its heads line', () => {
+  const heads = '<!-- valkey-reviewer:heads {"head":"abc","base":"unstable","full_review":"abc"} -->';
+  const overview = renderPrOverview({ ...baseCtx, previousState: { id: 5, body: `${STATE_MARKER}\n### Review state\nOpen: one\n<sub>Updated</sub>\n${heads}` } });
+  assert.match(overview, /Open: one\n<sub>Updated<\/sub>\n/);
+  assert.ok(!overview.includes('valkey-reviewer:heads'));
+});
+
 test('the previous state is carried over by the same rule the reviewer prompts give', () => {
   const overview = renderPrOverview({ ...baseCtx, previousState: { id: 5, body: 'Open: one' } });
   // resolved means fixed at the head; a wrong finding is dropped instead.
   assert.ok(overview.includes('Carry every finding forward into this run\'s `state`, marked resolved if it is fixed at the current head or else still open. Drop one only if it is shown to be wrong, and give the reason in `summary`.'));
+});
+
+test('an inline comment is listed at the line it was posted at, then where that line is now', () => {
+  const comment = (path, line, originalLine) => ({ user: 'valkey-review-bot[bot]', path, line, originalLine, body: 'Leak.', createdAt: '2026-10-01T00:00:00Z' });
+  const overview = renderPrOverview({
+    ...baseCtx,
+    existingReviewComments: [comment('src/a.c', 10, 10), comment('src/b.c', 42, 30), comment('src/c.c', null, 7), comment('src/d.c', 5, null)],
+  });
+  const listed = block(overview, 'inline review comments');
+  assert.match(listed, /on src\/a\.c:10: Leak\./);
+  assert.match(listed, /on src\/b\.c:30 \(now line 42\): Leak\./);
+  assert.match(listed, /on src\/c\.c:7: Leak\./);
+  assert.match(listed, /on src\/d\.c:5: Leak\./);
 });

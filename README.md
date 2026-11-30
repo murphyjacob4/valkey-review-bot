@@ -17,7 +17,9 @@ The reviewer runs as a GitHub App. On the Valkey repositories it appears as
 - **A review state comment**, one per pull request, rewritten on every review:
   - whether the change is ready for a human reviewer, or what still blocks it;
   - the risk of merging it, and why;
-  - open and resolved findings, carried over between reviews;
+  - open and resolved findings, carried over between reviews. When a review finds one
+    of its own inline comments fixed, it resolves that comment's thread, unless someone
+    other than the pull request's author replied in it;
   - whether the fix needs a backport, and to which maintained release lines;
   - a different approach, only when the reviewer checked one against the code and found
     it clearly better.
@@ -25,8 +27,9 @@ The reviewer runs as a GitHub App. On the Valkey repositories it appears as
 
 ## How to use it
 
-- **Automatic reviews** run when a pull request is opened or reopened and when new
-  commits are pushed to it, within a daily budget per repository. A pull request gets at
+- **Automatic reviews** run when a pull request is opened or reopened, when new
+  commits are pushed to it and when its base branch changes, within a daily budget per
+  repository. A pull request gets at
   most 3 automatic reviews, counting the first (the deployment can set 1 to 20). A
   review still waiting to start when the pull request is closed, or turned back into a
   draft on a repository that skips drafts, gives its round back; it takes the round
