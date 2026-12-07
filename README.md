@@ -22,7 +22,13 @@ The reviewer runs as a GitHub App. On the Valkey repositories it appears as
     other than the pull request's author replied in it;
   - whether the fix needs a backport, and to which maintained release lines;
   - a different approach, only when the reviewer checked one against the code and found
-    it clearly better.
+    it clearly better;
+  - a reviewer guide for the human maintainer: how much effort the review takes, the
+    decisions that are theirs to make (marked settled, with a link, once a comment on the
+    pull request settles one), where to spend their attention, what the bot could not
+    verify, and for larger changes a reading order and a diagram. It flags a change that
+    looks like a Technical Major Decision under the project's governance, without
+    mentioning anyone, and it never changes whether the change is ready.
 - The reviewer never approves or requests changes. Those decisions stay with maintainers.
 
 ## How to use it

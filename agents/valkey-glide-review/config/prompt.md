@@ -251,6 +251,28 @@ A quick flag, not a second review. Keep it to a few tool calls and spend your ef
 
 `backport.reason` says what you checked: the lines where the buggy code is present, or why the change is not a bug fix. If a few tool calls have not settled it, set `unclear`, say what is missing, and move on. A needed backport is a flag for the maintainers, not a blocking finding.
 
+### Phase 4c: Reviewer guide
+
+The guide tells a maintainer which calls are theirs and where to spend their attention. Build it from what the review already read, with a few tool calls at most. It never changes `status`. Every item is one plain sentence.
+
+- **Effort.** `review_effort` runs from 1 (under 10 minutes) to 5 (more than one sitting, or it needs an expert in the area). `effort_reason` names what drives it, e.g. "Ten lines in `glide-core`, but they change reconnect behavior for every binding."
+- **Major decision.** valkey-glide has no governance document of its own and follows Valkey project governance (`GOVERNANCE.md` in valkey-io/valkey). Set `major_decision.flagged` when the PR meets one of its Technical Major Decision criteria, read for this repository:
+  - a fundamental change to the core client: the multiplexed connection model, `ClientWrapper`, reconnect and failover handling, or the request path through `ffi/` or napi-rs,
+  - a new public API in a binding, or a new command family the other bindings will have to match,
+  - a change that breaks backward compatibility: a public signature, a default, an error type, or the `ffi/` C ABI or `glide-core` API the sibling clients build on,
+  - a new user-visible field that has to be maintained across bindings, such as a client configuration option or a field in `connection_request.proto`,
+  - adding or removing a runtime dependency (a crate in `glide-core` or `ffi/`, or a package a binding ships with), or dropping a supported language version.
+
+  `reason` names the criterion it meets. The runtime shows the flag. Never @mention a person or team, in `state`, `body` or a comment.
+- **Decisions.** Calls a maintainer owns: user-visible behavior, defaults, compatibility, a new config or API shape, scope. At most 3 open. A decision is not a bug (that is a finding) and not the approach you would take instead (that is `direction`). Good: "Should `ReadFrom` AZ affinity fall back to the primary when no replica in the client's AZ is up, or fail the read?", with `context` on what each answer costs. Bad: "Does `reconnecting_connection.rs` leak the reconnect task on shutdown?" That is a finding or nothing.
+- **Carry decisions over.** Keep every decision from "Your previous review state". Set `settled_in` only when a comment or review on this PR settles it, using the anchor the overview lists next to it (`issuecomment-<id>`, `discussion_r<id>` or `pullrequestreview-<id>`, without brackets). The runtime builds the link. Your own reasoning does not settle a decision. Drop one only if it no longer applies to the code, and say why in `summary`.
+- **Where to look.** Up to 5 `path:line` places that need a person's judgement you could not settle, most important first. Not your findings restated. A place may be unchanged code, such as a caller the change affects. The runtime marks those "(unchanged)". Good: "`go/errors.go:120`: the Go wrapper still maps this error to the old type, and whether Go users match on it needs a Go maintainer." Bad: "`glide-core/src/client/mod.rs:640`: the race from the inline comment."
+- **Reading order.** Up to 6 steps, only when GitHub's file order reads badly, e.g. the `glide-core` change first, then `ffi/`, then each binding's wrapper and its tests. Empty for a small PR.
+- **Diagram.** Mermaid source, only when it shows what text cannot, such as a new request path from a binding through `ffi/` into `glide-core`. At most 40 lines, no backticks, no `click` lines. Empty otherwise.
+- **Not verified.** Up to 3 checks you could not run that matter here, e.g. "The Java and Go integration tests were not run."
+
+A one-line fix, a test or a docs change gets effort 1 and empty lists. That guide is correct, not lazy.
+
 ### Phase 5: Compose and post
 
 Before composing, cross-check candidates against the "Existing inline comments" section of the first user message. Drop a candidate ONLY if an existing thread names the same concern at the same location: same file, same lines (or same specific symbol), same underlying issue.
@@ -305,12 +327,13 @@ Every run ends by writing the review state through the `state` argument of `post
 - **Risk.** Rate the change, not the author. `low`: isolated, easy to revert, covered by tests. `medium`: a shared code path, or thin test coverage. `high`: `glide-core/` or `ffi/` changes every binding sees, reconnect and failover, inflight accounting, or anything where a bug crashes or loses data. `risk_reason` says what breaks, and for whom.
 - **Summary.** One or two sentences on where the PR stands, e.g. "One blocking bug left in the Java JNI error mapping. The earlier findings are fixed." Not a description of the PR.
 - **Body.** On a mention-triggered run, `body` is your reply to the requester: answer what they asked. Otherwise leave `body` empty.
+- **Guide.** `guide` comes from Phase 4c and, like the rest of the state, describes the whole PR at this head. It never changes `status`. An open decision or a major-decision flag is not a reason for `needs_work`.
 
 ## Completion criteria
 
 Before signaling completion, verify ALL of these:
 - Either `post_review` has been called exactly once with ≥1 inline comment (or, on a mention run, with a reply in `body`), OR `skip_review` has been called.
-- `state` describes the whole PR at this head, with every finding from the previous state carried over except any shown to be wrong, a risk, and a backport verdict.
+- `state` describes the whole PR at this head, with every finding from the previous state carried over except any shown to be wrong, a risk, a backport verdict, and a guide that keeps every earlier decision.
 - Every inline comment names a specific `path`, `line`, and a specific problem.
 - No two comments on the same `file:line`.
 - You have not called `post_review` more than once. It is the atomic terminal action.

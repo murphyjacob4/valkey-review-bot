@@ -649,6 +649,8 @@ Every reviewer prompt follows the same workflow headings:
 - Phase 3: Gather evidence
 - Phase 4: Experiment
 - Phase 4b: Backport check
+- Phase 4c: Reviewer guide (built from what the review already read, a few
+  tool calls at most)
 - Phase 5: Compose and post
 - The review state, then Completion criteria
 
@@ -703,13 +705,47 @@ model fills `reviewStateSchema`:
   previous state are carried forward;
 - `backport`: `verdict` (`needed`, `not_needed`, `unclear`), `branches`,
   `reason`;
-- `direction`: an alternative approach, or empty.
+- `direction`: an alternative approach, or empty;
+- `guide` (`reviewerGuideSchema`): what a maintainer needs to review the
+  PR. `review_effort` (1 to 5) and `effort_reason`; `major_decision`
+  (`flagged`, `reason`), set when the PR looks like a Technical Major
+  Decision under the project's governance as the reviewer's prompt defines
+  it; `decisions` (`question`, `context`, `location`, `settled_in`), the
+  calls a maintainer owns, carried forward like findings; `where_to_look`
+  (`location`, `why`), places that need a person's judgement, which may be
+  unchanged code such as a caller; `reading_order` (`location`, `note`);
+  `diagram`, optional Mermaid source; `not_verified`, checks the run could
+  not do.
 
 `validateReviewState` rejects `ready_for_human_review` with open blocking
 findings or a non-empty `direction`, `needs_work` with neither, and a
 `needed` backport with no branches or with branches outside the maintained
-release lines found for this run. `renderReviewState` produces the comment,
-so its shape is the same across runs and models. Its last line is an HTML
+release lines found for this run. The guide never enters that check: an
+open decision or a major-decision flag does not change `status`.
+`validateReviewerGuide` holds the guide to `GUIDE_LIMITS`: at most 3 open
+and 10 settled decisions, 5 `where_to_look` entries, 6 `reading_order`
+steps and 3 `not_verified` entries, each sentence at most 300 characters,
+a `path:line` location for every place to look and every decision that
+names one, and a `reason` on a flagged major decision. `settled_in` is
+empty while a decision is open; once a comment or review settles it, it is
+that comment's GitHub anchor (`issuecomment-<id>`, `discussion_r<id>` or
+`pullrequestreview-<id>`), which the PR overview prints before each review
+and comment, and nothing else is accepted. The diagram must start with
+`flowchart`, `graph`, `sequenceDiagram`, `stateDiagram` or `classDiagram`,
+fit in 40 lines and 3,000 characters, and hold no backticks, `click`
+lines, `%%{` directives or HTML comments. A rejected guide fails the
+terminal call with the reason, like any other invalid state.
+
+`renderReviewState` produces the comment,
+so its shape is the same across runs and models. The guide renders under
+"Reviewer guide": the major-decision flag with its reason and a note that
+it looks like it needs TSC consensus, never an @mention; the effort; the
+open decisions; and the places to look. A place in a file the PR does not
+change gets "(unchanged)", when GitHub listed every changed file. Reading
+order, the diagram (a `mermaid` code block, which GitHub renders), the
+unverified checks and the settled decisions fold into one `<details>`
+block. The runtime builds each settled decision's link from the PR and the
+anchor, so model text never supplies a URL. Its last line is an HTML
 comment that only the runtime writes, after all model text:
 `<!-- valkey-reviewer:heads {"head":...,"base":...,"full_review":...,"full_review_base":...,"open_locations":[...]} -->`
 holds the full head SHA, the base branch, the latest head a full review

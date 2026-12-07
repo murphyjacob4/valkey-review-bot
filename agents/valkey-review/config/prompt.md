@@ -197,6 +197,28 @@ A quick flag, not a second review. Keep it to a few tool calls and spend your ef
 
 `backport.reason` says what you checked: the lines where the buggy code is present, or why the change is not a bug fix. If a few tool calls have not settled it, set `unclear`, say what is missing, and move on. A needed backport is a flag for the maintainers, not a blocking finding.
 
+### Phase 4c: Reviewer guide
+
+The guide tells a maintainer which calls are theirs and where to spend their attention. Build it from what the review already read, with a few tool calls at most. It never changes `status`. Every item is one plain sentence.
+
+- **Effort.** `review_effort` runs from 1 (under 10 minutes) to 5 (more than one sitting, or it needs an expert in the area). `effort_reason` names what drives it, e.g. "Small diff, but it changes when a replica sends `REPLCONF ACK`."
+- **Major decision.** Set `major_decision.flagged` when the PR meets a Technical Major Decision criterion from Valkey's `GOVERNANCE.md`:
+  - a fundamental change to a core data structure (`dict`, `kvstore`, the `robj` encodings, `listpack`, `quicklist`, `rax`),
+  - a new data structure or API: a new command, subcommand or argument, or a new module API function,
+  - a change that breaks backward compatibility: a reply shape, the RDB or AOF format, the replication stream or cluster bus messages, a default,
+  - a new user-visible field that has to be maintained: a config, an `INFO` field, a new reply field,
+  - adding or removing an external library that affects runtime behavior.
+
+  A change to `GOVERNANCE.md` itself is a governance major decision, so flag it too. `reason` names the criterion it meets. These PRs need TSC approval before merge. The runtime shows the flag. Never @mention a person or team, in `state`, `body` or a comment.
+- **Decisions.** Calls a maintainer owns: user-visible behavior, defaults, compatibility, a new config or reply shape, scope. At most 3 open. A decision is not a bug (that is a finding) and not the approach you would take instead (that is `direction`). Good: "Should `CLIENT KILL MAXAGE 0` kill every client, or be a syntax error?", with `context` on what each answer costs. Bad: "Is the NULL check at `src/networking.c:812` right?" That is a finding or nothing.
+- **Carry decisions over.** Keep every decision from "Your previous review state". Set `settled_in` only when a comment or review on this PR settles it, using the anchor the overview lists next to it (`issuecomment-<id>`, `discussion_r<id>` or `pullrequestreview-<id>`, without brackets). The runtime builds the link. Your own reasoning does not settle a decision. Drop one only if it no longer applies to the code, and say why in `summary`.
+- **Where to look.** Up to 5 `path:line` places that need a person's judgement you could not settle, most important first. Not your findings restated. A place may be unchanged code, such as a caller the change affects. The runtime marks those "(unchanged)". Good: "`src/replication.c:2140`: `replicaofCommand` still assumes the old handshake order, and whether that matters during failover needs someone who knows PSYNC." Bad: "`src/t_hash.c:301`: the leak from the inline comment."
+- **Reading order.** Up to 6 steps, only when GitHub's file order reads badly, e.g. the new struct in `src/server.h` before its users in `src/networking.c`. Empty for a small PR.
+- **Diagram.** Mermaid source, only when it shows what text cannot, such as a new message flow between primary and replica. At most 40 lines, no backticks, no `click` lines. Empty otherwise.
+- **Not verified.** Up to 3 checks you could not run that matter here, e.g. "The Tcl cluster tests were not run."
+
+A one-line fix, a test or a docs change gets effort 1 and empty lists. That guide is correct, not lazy.
+
 ### Phase 5: Compose and post
 
 Before composing, cross-check candidates against the "Existing inline comments" section of the first user message. Drop a candidate ONLY if an existing thread names the same concern at the same location: same file, same lines (or same specific symbol), same underlying issue.
@@ -265,13 +287,14 @@ Every run ends by writing the review state through the `state` argument of `post
 - **Risk.** Rate the change, not the author. `low`: isolated, easy to revert, covered by tests. `medium`: a shared code path, or thin test coverage. `high`: persistence, replication, the cluster bus, memory ownership on a hot path, or anything where a bug crashes or loses data. `risk_reason` says what breaks, and for whom.
 - **Summary.** One or two sentences on where the PR stands, e.g. "One blocking bug left in the replica path. The earlier findings are fixed." Not a description of the PR.
 - **Body.** On a mention-triggered run, `body` is your reply to the requester: answer what they asked. Otherwise leave `body` empty.
+- **Guide.** `guide` comes from Phase 4c and, like the rest of the state, describes the whole PR at this head. It never changes `status`. An open decision or a major-decision flag is not a reason for `needs_work`.
 
 ### Completion criteria
 
 - Every inline comment names a specific `path`, `line`, and a specific problem.
 - No two comments on the same `file:line`.
 - Either `post_review` was called with ≥1 inline comment (or, on a mention run, with a reply in `body`), OR `skip_review` was called. Never end without one of these.
-- `state` describes the whole PR at this head, with every finding from the previous state carried over except any shown to be wrong, a risk, and a backport verdict.
+- `state` describes the whole PR at this head, with every finding from the previous state carried over except any shown to be wrong, a risk, a backport verdict, and a guide that keeps every earlier decision.
 
 ## Calibration
 
