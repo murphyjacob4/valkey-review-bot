@@ -7,7 +7,7 @@ import type { TokenSource } from '../github-auth.js';
 import type { ThreadResolver } from '../thread-resolver.js';
 import {
   locationKey, openFindingKeys, previousFullReview, reviewStateSchema, renderReviewState, stripStateMarker, validateReviewState,
-  type ReviewHeads, type ReviewState, type StateCommentWriter,
+  type PrRef, type ReviewHeads, type ReviewState, type StateCommentWriter,
 } from '../review-state.js';
 import { runBounded } from './spawn.js';
 
@@ -179,9 +179,19 @@ function runHeads(deps: GhToolsDeps, fullReview: boolean | undefined): ReviewHea
   return { head: ctx.headSha, base: ctx.baseRef, fullReview: last?.head ?? null, fullReviewBase: last?.base ?? null };
 }
 
+/** The PR as the state renderer needs it. The changed files count only when GitHub listed them all. */
+function prRef(ctx: PrContext): PrRef {
+  return {
+    owner: ctx.owner,
+    repo: ctx.repo,
+    prNumber: ctx.prNumber,
+    changedFiles: ctx.fileList.length >= ctx.changedFiles ? ctx.fileList : null,
+  };
+}
+
 function checkState(deps: GhToolsDeps, state: ReviewState, heads: ReviewHeads): string | null {
   return validateReviewState(state, deps.ctx.releaseLines?.map((r) => r.branch) ?? null)
-    ?? tooLong('The rendered review state', renderReviewState(state, heads));
+    ?? tooLong('The rendered review state', renderReviewState(state, heads, new Date(), prRef(deps.ctx)));
 }
 
 /**
@@ -197,7 +207,7 @@ async function writeState(
   heads: ReviewHeads,
 ): Promise<{ url: string | null; error: string | null; userId: number | null }> {
   try {
-    const { url, userId } = await deps.stateWriter.write(renderReviewState(state, heads));
+    const { url, userId } = await deps.stateWriter.write(renderReviewState(state, heads, new Date(), prRef(deps.ctx)));
     return { url, error: null, userId };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -22,6 +22,7 @@ const state = (overrides = {}) => reviewStateSchema.parse({
     { location: '', summary: 'Typo in a comment.', blocking: false, resolved: true },
   ],
   backport: { verdict: 'needed', branches: ['8.1', '9.0'], reason: 'The leak came in with 8.0.' },
+  guide: { review_effort: 2, effort_reason: 'A small change on one error path.', major_decision: { flagged: false } },
   ...overrides,
 });
 

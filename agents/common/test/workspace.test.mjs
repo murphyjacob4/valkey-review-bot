@@ -189,6 +189,18 @@ test('long comment lists keep the newest entries and say how many are shown', ()
   assert.doesNotMatch(short, /Older entries/);
 });
 
+test('each listed review and comment carries the anchor a settled guide decision links to', () => {
+  const overview = renderPrOverview({
+    ...baseCtx,
+    existingReviews: [{ id: 41, user: 'maintainer', state: 'APPROVED', submittedAt: '2026-12-01T00:00:00Z', body: 'Keep the error.' }],
+    existingReviewComments: [{ id: 52, user: 'maintainer', path: 'src/server.c', line: 10, originalLine: 10, body: 'Error is right.', diffHunk: '@@' }],
+    existingIssueComments: [{ id: 63, user: 'maintainer', body: 'Not for 9.0.' }],
+  });
+  assert.match(block(overview, 'reviews'), /^- \[pullrequestreview-41\] maintainer \(APPROVED\)/m);
+  assert.match(block(overview, 'inline review comments'), /^- \[discussion_r52\] maintainer on src\/server\.c:10/m);
+  assert.match(block(overview, 'PR comments'), /^- \[issuecomment-63\] maintainer: Not for 9\.0\./m);
+});
+
 test('the release-line section covers fetched, empty, and failed states', () => {
   const fetched = renderPrOverview(baseCtx);
   assert.match(fetched, /Release branches of valkey-io\/valkey with a commit in the last 180 days\. This is a heuristic/);
@@ -209,6 +221,7 @@ test('release lines are listed by the names backport.branches accepts', () => {
   const state = reviewStateSchema.parse({
     status: 'ready_for_human_review', summary: 's', risk: 'low', risk_reason: 'r',
     backport: { verdict: 'needed', branches: listed, reason: 'r' },
+    guide: { review_effort: 1, effort_reason: 'r', major_decision: { flagged: false } },
   });
   assert.equal(validateReviewState(state, releaseLines.map((r) => r.branch)), null);
 });

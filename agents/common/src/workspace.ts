@@ -474,18 +474,18 @@ export function renderPrOverview(ctx: PrContext): string {
   if (ctx.existingReviews.length > 0) {
     lines.push(`## Existing reviews (${shownCount(ctx.existingReviews.length)})`);
     lines.push(...untrusted('reviews', newest(ctx.existingReviews).map((r) =>
-      `- ${r.user} (${r.state}) at ${r.submittedAt ?? '?'}: ${excerpt(r.body)}`)));
+      `- [pullrequestreview-${r.id}] ${r.user} (${r.state}) at ${r.submittedAt ?? '?'}: ${excerpt(r.body)}`)));
     lines.push('');
   }
   if (ctx.existingReviewComments.length > 0) {
     lines.push(`## Existing inline comments (${shownCount(ctx.existingReviewComments.length)})`);
     lines.push(...untrusted('inline review comments', newest(ctx.existingReviewComments).map((c) =>
-      `- ${c.user} on ${c.path}:${commentLine(c)}: ${excerpt(c.body)}`)));
+      `- [discussion_r${c.id}] ${c.user} on ${c.path}:${commentLine(c)}: ${excerpt(c.body)}`)));
     lines.push('');
   }
   if (ctx.existingIssueComments.length > 0) {
     lines.push(`## Existing PR comments (${shownCount(ctx.existingIssueComments.length)})`);
-    lines.push(...untrusted('PR comments', newest(ctx.existingIssueComments).map((c) => `- ${c.user}: ${excerpt(c.body)}`)));
+    lines.push(...untrusted('PR comments', newest(ctx.existingIssueComments).map((c) => `- [issuecomment-${c.id}] ${c.user}: ${excerpt(c.body)}`)));
     lines.push('');
   }
   if (Math.max(ctx.existingReviews.length, ctx.existingReviewComments.length, ctx.existingIssueComments.length) > OVERVIEW_LIST_LIMIT) {

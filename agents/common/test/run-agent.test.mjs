@@ -49,6 +49,7 @@ const reviewState = {
   findings: [],
   backport: { verdict: 'not_needed', branches: [], reason: 'New code.' },
   direction: '',
+  guide: { review_effort: 2, effort_reason: 'A small change on one error path.', major_decision: { flagged: false } },
 };
 
 const skipTurn = toolTurn('skip_review', { reason: 'Nothing new met the bar.', state: reviewState });

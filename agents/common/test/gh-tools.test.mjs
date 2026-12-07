@@ -7,7 +7,7 @@ const { renderReviewState } = await import('../src/review-state.ts');
 
 const ctx = {
   owner: 'valkey-io', repo: 'valkey', prNumber: 7, headSha: 'abc123', baseRef: 'unstable', trigger: 'opened',
-  author: 'contributor',
+  author: 'contributor', changedFiles: 1, fileList: ['src/server.c'],
   previousState: null,
   upstreamRepo: 'valkey-io/valkey',
   releaseLines: [{ branch: '9.0', lastCommit: '2026-09-01' }, { branch: '8.1', lastCommit: '2026-08-01' }],
@@ -24,6 +24,10 @@ const state = (overrides = {}) => ({
   findings: [{ location: 'src/server.c:10', summary: 'Leak on error.', blocking: true, resolved: false }],
   backport: { verdict: 'not_needed', branches: [], reason: 'New code.' },
   direction: '',
+  guide: {
+    review_effort: 2, effort_reason: 'A small change on one error path.', major_decision: { flagged: false, reason: '' },
+    decisions: [], where_to_look: [], reading_order: [], diagram: '', not_verified: [],
+  },
   ...overrides,
 });
 
