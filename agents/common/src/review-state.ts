@@ -49,6 +49,36 @@ export const GUIDE_LIMITS = {
  */
 const SETTLED_IN = /^(issuecomment-|discussion_r|pullrequestreview-)\d+$/;
 
+/**
+ * author_association values that count as a maintainer, the same set whose
+ * comments teach the curator (webhook/src/feedback.ts).
+ */
+export const MAINTAINER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+/** True for a review or comment a maintainer wrote, not a bot. */
+export function isMaintainer(e: { readonly association?: string; readonly bot?: boolean }): boolean {
+  return !e.bot && MAINTAINER_ASSOCIATIONS.has((e.association ?? '').toUpperCase());
+}
+
+/** Who wrote the review or comment a GitHub anchor names, as the run loaded it. */
+export interface Settler {
+  readonly user: string;
+  readonly association?: string;
+  readonly bot?: boolean;
+}
+
+/**
+ * Every review, inline comment and PR comment the run loaded, by the
+ * anchor a settled decision names it with.
+ */
+export function settlersByAnchor(ctx: Pick<PrContext, 'existingReviews' | 'existingReviewComments' | 'existingIssueComments'>): Map<string, Settler> {
+  const m = new Map<string, Settler>();
+  for (const r of ctx.existingReviews) m.set(`pullrequestreview-${r.id}`, r);
+  for (const c of ctx.existingReviewComments) m.set(`discussion_r${c.id}`, c);
+  for (const c of ctx.existingIssueComments) m.set(`issuecomment-${c.id}`, c);
+  return m;
+}
+
 /** Diagram types the guide accepts: GitHub renders these, and they read as a change map. */
 const DIAGRAM_START = /^(flowchart|graph|sequenceDiagram|stateDiagram(-v2)?|classDiagram)\b/;
 
@@ -115,6 +145,28 @@ export interface PrRef {
   readonly repo: string;
   readonly prNumber: number;
   readonly changedFiles: readonly string[] | null;
+  /** Who wrote each review and comment, by anchor, to name who settled a decision. */
+  readonly settlers?: ReadonlyMap<string, Settler>;
+}
+
+/**
+ * Returns an error message when a settled decision does not name a review
+ * or comment by a maintainer other than the PR's author, else null. Only a
+ * human reviewer settles a decision: the author answering their own
+ * question, a bot, or the reviewer's own reasoning does not.
+ */
+export function validateSettledDecisions(guide: ReviewerGuide, settlers: ReadonlyMap<string, Settler>, prAuthor: string): string | null {
+  for (const d of guide.decisions) {
+    const anchor = d.settled_in.trim();
+    if (!anchor || !SETTLED_IN.test(anchor)) continue;
+    const who = settlers.get(anchor);
+    const reopen = 'Leave `settled_in` empty to keep the decision open until a maintainer settles it.';
+    if (!who) return `guide.decisions settled_in "${anchor}" names no review or comment on this PR that the overview lists. ${reopen}`;
+    if (who.bot) return `guide.decisions settled_in "${anchor}" is a bot's comment, and only a maintainer settles a decision. ${reopen}`;
+    if (who.user === prAuthor) return `guide.decisions settled_in "${anchor}" is by the PR's author, and only a maintainer other than the author settles a decision. ${reopen}`;
+    if (!isMaintainer(who)) return `guide.decisions settled_in "${anchor}" is by ${who.user}, who is not a maintainer of this repository. ${reopen}`;
+  }
+  return null;
 }
 
 /** Returns an error message when the guide breaks its caps or formats, else null. */
@@ -400,7 +452,10 @@ function unchangedTag(location: string, pr: PrRef | null): string {
 
 function settledLink(anchor: string, pr: PrRef | null): string {
   const a = anchor.trim();
-  return pr ? `[settled here](https://github.com/${pr.owner}/${pr.repo}/pull/${pr.prNumber}#${a})` : `settled in ${a}`;
+  // The login without "@", so the comment does not notify anyone.
+  const user = pr?.settlers?.get(a)?.user.replace(/[^A-Za-z0-9-]/g, '');
+  const by = user ? ` by ${user}` : '';
+  return pr ? `[Settled${by}](https://github.com/${pr.owner}/${pr.repo}/pull/${pr.prNumber}#${a})` : `Settled in ${a}`;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import type { Octokit } from '@octokit/rest';
-import { STATE_MARKER, stripHeadsLine } from './review-state.js';
+import { isMaintainer, STATE_MARKER, stripHeadsLine } from './review-state.js';
 import type { TokenSource } from './github-auth.js';
 
 // Same filter as the image clone (see the Dockerfiles). Fetching with
@@ -94,6 +94,9 @@ export interface PrContext {
     readonly state: string;
     readonly submittedAt: string | null;
     readonly body: string;
+    /** GitHub's author_association, e.g. MEMBER. A settled guide decision must name a review or comment by a maintainer. */
+    readonly association?: string;
+    readonly bot?: boolean;
   }[];
   readonly existingReviewComments: readonly {
     readonly id: number;
@@ -103,12 +106,16 @@ export interface PrContext {
     readonly originalLine: number | null;
     readonly body: string;
     readonly diffHunk: string;
+    readonly association?: string;
+    readonly bot?: boolean;
   }[];
   /** Every top-level PR comment except the state comment, oldest first. */
   readonly existingIssueComments: readonly {
     readonly id: number;
     readonly user: string;
     readonly body: string;
+    readonly association?: string;
+    readonly bot?: boolean;
   }[];
   /** This app's sticky review-state comment from an earlier run, if any (see review-state.ts). */
   readonly previousState: { readonly id: number; readonly body: string } | null;
@@ -385,6 +392,8 @@ export async function prepareWorkspace(
       state: r.state ?? '',
       submittedAt: r.submitted_at ?? null,
       body: r.body ?? '',
+      association: r.author_association ?? '',
+      bot: r.user?.type === 'Bot',
     })),
     existingReviewComments: reviewComments.map((c) => ({
       id: c.id,
@@ -394,11 +403,15 @@ export async function prepareWorkspace(
       originalLine: c.original_line ?? null,
       body: c.body,
       diffHunk: c.diff_hunk ?? '',
+      association: c.author_association ?? '',
+      bot: c.user?.type === 'Bot',
     })),
     existingIssueComments: issueComments.filter((c) => c.id !== stateComment?.id).map((c) => ({
       id: c.id,
       user: c.user?.login ?? '',
       body: c.body ?? '',
+      association: c.author_association ?? '',
+      bot: c.user?.type === 'Bot',
     })),
     previousState: stateComment ? { id: stateComment.id, body: stateComment.body ?? '' } : null,
     upstreamRepo,
@@ -444,6 +457,10 @@ function commentLine(c: { readonly line: number | null; readonly originalLine: n
 }
 
 export function renderPrOverview(ctx: PrContext): string {
+  // Who wrote each entry, as far as settling a guide decision goes: only
+  // a maintainer other than the PR's author can settle one.
+  const who = (e: { readonly user: string; readonly association?: string; readonly bot?: boolean }): string =>
+    e.bot ? ' (bot)' : e.user === ctx.author ? ' (PR author)' : isMaintainer(e) ? ' (maintainer)' : '';
   const lines: string[] = [];
   lines.push(`# PR #${ctx.prNumber} in ${ctx.owner}/${ctx.repo}`);
   lines.push('');
@@ -474,18 +491,18 @@ export function renderPrOverview(ctx: PrContext): string {
   if (ctx.existingReviews.length > 0) {
     lines.push(`## Existing reviews (${shownCount(ctx.existingReviews.length)})`);
     lines.push(...untrusted('reviews', newest(ctx.existingReviews).map((r) =>
-      `- [pullrequestreview-${r.id}] ${r.user} (${r.state}) at ${r.submittedAt ?? '?'}: ${excerpt(r.body)}`)));
+      `- [pullrequestreview-${r.id}] ${r.user}${who(r)} (${r.state}) at ${r.submittedAt ?? '?'}: ${excerpt(r.body)}`)));
     lines.push('');
   }
   if (ctx.existingReviewComments.length > 0) {
     lines.push(`## Existing inline comments (${shownCount(ctx.existingReviewComments.length)})`);
     lines.push(...untrusted('inline review comments', newest(ctx.existingReviewComments).map((c) =>
-      `- [discussion_r${c.id}] ${c.user} on ${c.path}:${commentLine(c)}: ${excerpt(c.body)}`)));
+      `- [discussion_r${c.id}] ${c.user}${who(c)} on ${c.path}:${commentLine(c)}: ${excerpt(c.body)}`)));
     lines.push('');
   }
   if (ctx.existingIssueComments.length > 0) {
     lines.push(`## Existing PR comments (${shownCount(ctx.existingIssueComments.length)})`);
-    lines.push(...untrusted('PR comments', newest(ctx.existingIssueComments).map((c) => `- [issuecomment-${c.id}] ${c.user}: ${excerpt(c.body)}`)));
+    lines.push(...untrusted('PR comments', newest(ctx.existingIssueComments).map((c) => `- [issuecomment-${c.id}] ${c.user}${who(c)}: ${excerpt(c.body)}`)));
     lines.push('');
   }
   if (Math.max(ctx.existingReviews.length, ctx.existingReviewComments.length, ctx.existingIssueComments.length) > OVERVIEW_LIST_LIMIT) {

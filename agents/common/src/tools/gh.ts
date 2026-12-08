@@ -6,7 +6,8 @@ import type { StatusComment } from '../status-comment.js';
 import type { TokenSource } from '../github-auth.js';
 import type { ThreadResolver } from '../thread-resolver.js';
 import {
-  locationKey, openFindingKeys, previousFullReview, reviewStateSchema, renderReviewState, stripStateMarker, validateReviewState,
+  locationKey, openFindingKeys, previousFullReview, reviewStateSchema, renderReviewState, settlersByAnchor, stripStateMarker, validateReviewState,
+  validateSettledDecisions,
   type PrRef, type ReviewHeads, type ReviewState, type StateCommentWriter,
 } from '../review-state.js';
 import { runBounded } from './spawn.js';
@@ -186,11 +187,13 @@ function prRef(ctx: PrContext): PrRef {
     repo: ctx.repo,
     prNumber: ctx.prNumber,
     changedFiles: ctx.fileList.length >= ctx.changedFiles ? ctx.fileList : null,
+    settlers: settlersByAnchor(ctx),
   };
 }
 
 function checkState(deps: GhToolsDeps, state: ReviewState, heads: ReviewHeads): string | null {
   return validateReviewState(state, deps.ctx.releaseLines?.map((r) => r.branch) ?? null)
+    ?? validateSettledDecisions(state.guide, settlersByAnchor(deps.ctx), deps.ctx.author)
     ?? tooLong('The rendered review state', renderReviewState(state, heads, new Date(), prRef(deps.ctx)));
 }
 

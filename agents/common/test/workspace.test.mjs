@@ -189,16 +189,20 @@ test('long comment lists keep the newest entries and say how many are shown', ()
   assert.doesNotMatch(short, /Older entries/);
 });
 
-test('each listed review and comment carries the anchor a settled guide decision links to', () => {
+test('each listed review and comment carries its anchor and who wrote it, for settling guide decisions', () => {
   const overview = renderPrOverview({
     ...baseCtx,
-    existingReviews: [{ id: 41, user: 'maintainer', state: 'APPROVED', submittedAt: '2026-12-01T00:00:00Z', body: 'Keep the error.' }],
-    existingReviewComments: [{ id: 52, user: 'maintainer', path: 'src/server.c', line: 10, originalLine: 10, body: 'Error is right.', diffHunk: '@@' }],
-    existingIssueComments: [{ id: 63, user: 'maintainer', body: 'Not for 9.0.' }],
+    existingReviews: [{ id: 41, user: 'maint', state: 'APPROVED', submittedAt: '2026-12-01T00:00:00Z', body: 'Keep the error.', association: 'MEMBER' }],
+    existingReviewComments: [
+      { id: 52, user: 'contributor', path: 'src/server.c', line: 10, originalLine: 10, body: 'Error is right.', diffHunk: '@@', association: 'CONTRIBUTOR' },
+      { id: 53, user: 'coderabbitai[bot]', path: 'src/server.c', line: 12, originalLine: 12, body: 'Nit.', diffHunk: '@@', association: 'NONE', bot: true },
+    ],
+    existingIssueComments: [{ id: 63, user: 'passerby', body: 'Not for 9.0.', association: 'NONE' }],
   });
-  assert.match(block(overview, 'reviews'), /^- \[pullrequestreview-41\] maintainer \(APPROVED\)/m);
-  assert.match(block(overview, 'inline review comments'), /^- \[discussion_r52\] maintainer on src\/server\.c:10/m);
-  assert.match(block(overview, 'PR comments'), /^- \[issuecomment-63\] maintainer: Not for 9\.0\./m);
+  assert.match(block(overview, 'reviews'), /^- \[pullrequestreview-41\] maint \(maintainer\) \(APPROVED\)/m);
+  assert.match(block(overview, 'inline review comments'), /^- \[discussion_r52\] contributor \(PR author\) on src\/server\.c:10/m);
+  assert.match(block(overview, 'inline review comments'), /^- \[discussion_r53\] coderabbitai\[bot\] \(bot\) on src\/server\.c:12/m);
+  assert.match(block(overview, 'PR comments'), /^- \[issuecomment-63\] passerby: Not for 9\.0\./m);
 });
 
 test('the release-line section covers fetched, empty, and failed states', () => {

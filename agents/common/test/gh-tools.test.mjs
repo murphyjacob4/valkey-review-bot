@@ -8,6 +8,7 @@ const { renderReviewState } = await import('../src/review-state.ts');
 const ctx = {
   owner: 'valkey-io', repo: 'valkey', prNumber: 7, headSha: 'abc123', baseRef: 'unstable', trigger: 'opened',
   author: 'contributor', changedFiles: 1, fileList: ['src/server.c'],
+  existingReviews: [], existingReviewComments: [], existingIssueComments: [],
   previousState: null,
   upstreamRepo: 'valkey-io/valkey',
   releaseLines: [{ branch: '9.0', lastCommit: '2026-09-01' }, { branch: '8.1', lastCommit: '2026-08-01' }],
@@ -152,6 +153,25 @@ test('an invalid state or oversized text posts nothing and keeps the gate open',
 
   assert.equal(JSON.parse(await h.skip.invoke({ reason: 'Nothing new.', state: state() })).skipped, true);
   assert.deepEqual(h.terminal.map((t) => t.tool), ['skip_review']);
+});
+
+test('a decision is settled only by a maintainer other than the PR author', async () => {
+  const existingIssueComments = [
+    { id: 70, user: 'contributor', body: 'I will keep the error.', association: 'CONTRIBUTOR' },
+    { id: 71, user: 'maint', body: 'Keep the error.', association: 'MEMBER' },
+  ];
+  const settledBy = (anchor) => state({
+    guide: {
+      review_effort: 2, effort_reason: 'r', major_decision: { flagged: false, reason: '' },
+      decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: anchor }],
+      where_to_look: [], reading_order: [], diagram: '', not_verified: [],
+    },
+  });
+  const h = harness({ ctx: { existingIssueComments } });
+  assert.match(await h.skip.invoke({ reason: 'r', state: settledBy('issuecomment-70') }), /^ERROR: nothing was posted\..*by the PR's author/);
+  assert.equal(h.stateBodies.length, 0);
+  assert.equal(JSON.parse(await h.skip.invoke({ reason: 'r', state: settledBy('issuecomment-71') })).ok, true);
+  assert.match(h.stateBodies[0], /- Keep the error\? \[Settled by maint\]\(https:\/\/github\.com\/valkey-io\/valkey\/pull\/7#issuecomment-71\)\./);
 });
 
 const failingStateWrite = async () => { throw new Error('Bad credentials'); };

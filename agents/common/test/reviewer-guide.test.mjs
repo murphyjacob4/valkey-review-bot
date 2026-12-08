@@ -4,13 +4,15 @@ import { z } from 'zod';
 import './support/ts-resolve.mjs';
 
 const {
-  GUIDE_LIMITS, openFindingKeys, renderReviewState, reviewStateSchema, validateReviewState, validateReviewerGuide,
+  GUIDE_LIMITS, isMaintainer, openFindingKeys, renderReviewState, reviewStateSchema, settlersByAnchor, validateReviewState, validateReviewerGuide,
+  validateSettledDecisions,
 } = await import('../src/review-state.ts');
 
 const HEAD = 'abcdef0123456789abcdef0123456789abcdef01';
 const full = { head: HEAD, base: 'unstable', fullReview: HEAD, fullReviewBase: 'unstable' };
 const AT = new Date('2026-12-01T10:00:00Z');
-const pr = { owner: 'valkey-io', repo: 'valkey', prNumber: 5785, changedFiles: ['src/networking.c', 'tests/unit/introspection.tcl'] };
+const settlers = new Map([['issuecomment-123456', { user: 'maintainer1', association: 'MEMBER' }]]);
+const pr = { owner: 'valkey-io', repo: 'valkey', prNumber: 5785, changedFiles: ['src/networking.c', 'tests/unit/introspection.tcl'], settlers };
 
 const minimalGuide = { review_effort: 1, effort_reason: 'A one-line check with a test.', major_decision: { flagged: false } };
 
@@ -85,7 +87,7 @@ test('a full guide renders between the risk and the findings', () => {
   assert.ok(body.includes('```mermaid\nflowchart LR\n  A[CLIENT KILL] --> P[parseClientFiltersOrReply]\n  L[CLIENT LIST] --> P\n```'));
   assert.ok(body.includes('**Not verified by the bot**\n- The Tcl suites were not run.'));
   // Settled decisions fold into their own block, right under the open ones.
-  assert.ok(body.includes('scripts that sent an empty list now fail.\n\n<details>\n<summary>Settled decisions (1)</summary>\n\n- Should this go to the release lines? [settled here](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).\n\n</details>\n\n**Where to look**'));
+  assert.ok(body.includes('scripts that sent an empty list now fail.\n\n<details>\n<summary>Settled decisions (1)</summary>\n\n- Should this go to the release lines? [Settled by maintainer1](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).\n\n</details>\n\n**Where to look**'));
   // The settled decision is not listed with the open ones.
   assert.equal(body.split('Should this go to the release lines?').length, 2);
 });
@@ -105,7 +107,7 @@ test('a guide with nothing for a maintainer says so in one line, with no details
 test('without the PR, nothing is tagged unchanged and a settled decision names its anchor', () => {
   const body = renderReviewState(state(), full, AT);
   assert.doesNotMatch(body, /\(unchanged\)/);
-  assert.ok(body.includes('- Should this go to the release lines? settled in issuecomment-123456.'));
+  assert.ok(body.includes('- Should this go to the release lines? Settled in issuecomment-123456.'));
   // An incomplete changed-file list tags nothing either.
   const capped = renderReviewState(state(), full, AT, { ...pr, changedFiles: null });
   assert.doesNotMatch(capped, /\(unchanged\)/);
@@ -184,7 +186,7 @@ test('every open decision is shown and every settled one folds, however many bui
   const foldEnd = body.indexOf('</details>', fold);
   assert.ok(fold > body.indexOf('- Open call 8?'));
   for (let i = 0; i < 14; i++) {
-    const at = body.indexOf(`- Settled call ${i}? [settled here](https://github.com/valkey-io/valkey/pull/5785#discussion_r${100 + i}).`);
+    const at = body.indexOf(`- Settled call ${i}? [Settled](https://github.com/valkey-io/valkey/pull/5785#discussion_r${100 + i}).`);
     assert.ok(at > fold && at < foldEnd, `settled ${i}`);
   }
 });
@@ -195,4 +197,32 @@ test('a guide whose decisions are all settled still says nothing open needs a ca
   }), full, AT, pr);
   assert.doesNotMatch(body, /Decisions for a maintainer/);
   assert.ok(body.includes('<summary>Settled decisions (1)</summary>'));
+});
+
+test('only a maintainer other than the PR author settles a decision', () => {
+  const ctx = {
+    existingReviews: [{ id: 1, user: 'maint', association: 'MEMBER' }, { id: 2, user: 'drive-by', association: 'CONTRIBUTOR' }],
+    existingReviewComments: [{ id: 3, user: 'coderabbitai[bot]', association: 'NONE', bot: true }, { id: 4, user: 'collab', association: 'collaborator' }],
+    existingIssueComments: [{ id: 5, user: 'author', association: 'MEMBER' }, { id: 6, user: 'owner', association: 'OWNER' }],
+  };
+  const map = settlersByAnchor(ctx);
+  assert.deepEqual([...map.keys()].sort(), ['discussion_r3', 'discussion_r4', 'issuecomment-5', 'issuecomment-6', 'pullrequestreview-1', 'pullrequestreview-2']);
+  const settled = (anchor) => guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: anchor }] });
+  for (const ok of ['pullrequestreview-1', 'discussion_r4', 'issuecomment-6']) {
+    assert.equal(validateSettledDecisions(settled(ok), map, 'author'), null, ok);
+  }
+  assert.match(validateSettledDecisions(settled('issuecomment-5'), map, 'author'), /by the PR's author/);
+  assert.match(validateSettledDecisions(settled('discussion_r3'), map, 'author'), /a bot's comment/);
+  assert.match(validateSettledDecisions(settled('pullrequestreview-2'), map, 'author'), /drive-by, who is not a maintainer/);
+  assert.match(validateSettledDecisions(settled('issuecomment-999'), map, 'author'), /names no review or comment on this PR/);
+  // Open decisions need no settler.
+  assert.equal(validateSettledDecisions(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: '' }] }), new Map(), 'author'), null);
+  assert.equal(isMaintainer({ association: 'OWNER', bot: true }), false);
+});
+
+test('a settler login is shown without an @, so the comment notifies nobody', () => {
+  const odd = new Map([['issuecomment-123456', { user: '@everyone)<b>', association: 'MEMBER' }]]);
+  const body = renderReviewState(state(), full, AT, { ...pr, settlers: odd });
+  assert.ok(body.includes('[Settled by everyoneb](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456)'));
+  assert.doesNotMatch(body, /@everyone/);
 });

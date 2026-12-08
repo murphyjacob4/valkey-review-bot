@@ -731,7 +731,14 @@ names one, and a `reason` on a flagged major decision. `settled_in` is
 empty while a decision is open; once a comment or review settles it, it is
 that comment's GitHub anchor (`issuecomment-<id>`, `discussion_r<id>` or
 `pullrequestreview-<id>`), which the PR overview prints before each review
-and comment, and nothing else is accepted. The diagram must start with
+and comment, and nothing else is accepted. Only a human reviewer settles a
+decision: `validateSettledDecisions` (run by the terminal tools, which hold
+the PR context) rejects an anchor that names no loaded review or comment,
+or one by a bot, by the PR's author, or by an account whose
+`author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR`, the same
+set whose comments teach the curator. The overview labels each entry
+"(maintainer)", "(PR author)" or "(bot)" so the reviewer can tell, and
+the rendered link names who settled it, without an `@`. The diagram must start with
 `flowchart`, `graph`, `sequenceDiagram`, `stateDiagram` or `classDiagram`,
 fit in 40 lines and 3,000 characters, and hold no backticks, `click`
 lines, `%%{` directives or HTML comments. A rejected guide fails the
