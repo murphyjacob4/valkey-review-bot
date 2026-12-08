@@ -710,7 +710,8 @@ model fills `reviewStateSchema`:
   PR. `review_effort` (1 to 5) and `effort_reason`; `major_decision`
   (`flagged`, `reason`), set when the PR looks like a Technical Major
   Decision under the project's governance as the reviewer's prompt defines
-  it; `decisions` (`question`, `context`, `location`, `settled_in`), the
+  it; `decisions` (`question`, `context`, `location`, `settled_in`,
+  `outcome`), the
   calls a maintainer owns, carried forward like findings; `where_to_look`
   (`location`, `why`), places that need a person's judgement, which may be
   unchanged code such as a caller; `reading_order` (`location`, `note`);
@@ -738,7 +739,9 @@ or one by a bot, by the PR's author, or by an account whose
 `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR`, the same
 set whose comments teach the curator. The overview labels each entry
 "(maintainer)", "(PR author)" or "(bot)" so the reviewer can tell, and
-the rendered link names who settled it, without an `@`. The diagram must start with
+the rendered line gives the `outcome`, what the maintainer decided, then a
+link that names who settled it, without an `@`. A settled decision needs
+an `outcome`, and an open one may not have one. The diagram must start with
 `flowchart`, `graph`, `sequenceDiagram`, `stateDiagram` or `classDiagram`,
 fit in 40 lines and 3,000 characters, and hold no backticks, `click`
 lines, `%%{` directives or HTML comments. A rejected guide fails the

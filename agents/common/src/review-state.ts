@@ -93,7 +93,8 @@ export const reviewerGuideSchema = z.object({
     question: z.string().min(1).describe('The call a maintainer has to make, as one question, e.g. "Should an empty ID list be a syntax error rather than an empty match?"'),
     context: z.string().min(1).describe('One short sentence: what each answer means, or what the PR picked and what it costs.'),
     location: z.string().describe('`path:line` where the choice shows in the code, or "" for a PR-wide choice.'),
-    settled_in: z.string().default('').describe('Empty while the decision is open. Once a comment or review on this PR settles it, the GitHub anchor of that comment: `issuecomment-<id>`, `discussion_r<id>` or `pullrequestreview-<id>`, with the id the PR overview lists.'),
+    settled_in: z.string().default('').describe('Empty while the decision is open. Once a maintainer other than the PR author settles it in a review or comment on this PR, the GitHub anchor of that review or comment: `issuecomment-<id>`, `discussion_r<id>` or `pullrequestreview-<id>`, with the id the PR overview lists.'),
+    outcome: z.string().default('').describe('Empty while the decision is open. Once settled, what the maintainer decided, in one short sentence that starts with the answer, e.g. "Yes, keep the syntax error." or "No, keep it in unstable only." Their answer as they gave it, not yours.'),
   })).default([]).describe(`Choices the PR makes that a maintainer, not a reviewer, should own: user-visible behavior, defaults, compatibility, a new config or reply shape, scope. Not bugs: those are findings. Not your preferred alternative: that is \`direction\`. Most important open decision first. Carry over every decision from the previous state, add any new one this review finds, and fill \`settled_in\` once one is settled. Settled decisions stay in the list.`),
   where_to_look: z.array(z.object({
     location: z.string().min(1).describe('`path:line` of the code to read. It may be outside the diff, such as a caller the change affects.'),
@@ -172,6 +173,14 @@ export function validateSettledDecisions(guide: ReviewerGuide, settlers: Readonl
 /** Returns an error message when the guide breaks its caps or formats, else null. */
 export function validateReviewerGuide(guide: ReviewerGuide): string | null {
   const L = GUIDE_LIMITS;
+  for (const d of guide.decisions) {
+    if (d.settled_in.trim() && !d.outcome.trim()) {
+      return `guide.decisions "${oneLine(d.question).slice(0, 80)}" is settled but \`outcome\` is empty. Say what the maintainer decided, starting with the answer.`;
+    }
+    if (!d.settled_in.trim() && d.outcome.trim()) {
+      return `guide.decisions "${oneLine(d.question).slice(0, 80)}" has an \`outcome\` but no \`settled_in\`. An open decision has no outcome yet: leave \`outcome\` empty, or set \`settled_in\` to the maintainer's review or comment that decided it.`;
+    }
+  }
   for (const d of guide.decisions.filter((x) => x.settled_in.trim())) {
     if (!SETTLED_IN.test(d.settled_in.trim())) {
       return `guide.decisions settled_in "${oneLine(d.settled_in).slice(0, 80)}" is not a GitHub anchor. Use \`issuecomment-<id>\`, \`discussion_r<id>\` or \`pullrequestreview-<id>\` with an id from the PR overview, or leave it empty while the decision is open.`;
@@ -202,7 +211,7 @@ export function validateReviewerGuide(guide: ReviewerGuide): string | null {
   const items: Array<[string, string]> = [
     ['guide.effort_reason', guide.effort_reason],
     ['guide.major_decision.reason', guide.major_decision.reason],
-    ...guide.decisions.flatMap((d): Array<[string, string]> => [['guide.decisions question', d.question], ['guide.decisions context', d.context]]),
+    ...guide.decisions.flatMap((d): Array<[string, string]> => [['guide.decisions question', d.question], ['guide.decisions context', d.context], ['guide.decisions outcome', d.outcome]]),
     ...guide.where_to_look.map((w): [string, string] => ['guide.where_to_look why', w.why]),
     ...guide.reading_order.map((r): [string, string] => ['guide.reading_order note', r.note]),
     ...guide.not_verified.map((n): [string, string] => ['guide.not_verified entry', n]),
@@ -484,7 +493,7 @@ function renderReviewerGuide(guide: ReviewerGuide, pr: PrRef | null): string[] {
   }
   if (settled.length > 0) {
     lines.push('<details>', `<summary>Settled decisions (${settled.length})</summary>`, '');
-    for (const d of settled) lines.push(`- ${oneLine(d.question)} ${settledLink(d.settled_in, pr)}.`);
+    for (const d of settled) lines.push(`- ${oneLine(d.question)} **${oneLine(d.outcome).replace(/\*/g, '')}** ${settledLink(d.settled_in, pr)}.`);
     lines.push('', '</details>', '');
   }
   if (guide.where_to_look.length > 0) {

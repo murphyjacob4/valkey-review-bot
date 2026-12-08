@@ -163,7 +163,7 @@ test('a decision is settled only by a maintainer other than the PR author', asyn
   const settledBy = (anchor) => state({
     guide: {
       review_effort: 2, effort_reason: 'r', major_decision: { flagged: false, reason: '' },
-      decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: anchor }],
+      decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: anchor, outcome: 'Yes, keep the error.' }],
       where_to_look: [], reading_order: [], diagram: '', not_verified: [],
     },
   });
@@ -171,7 +171,7 @@ test('a decision is settled only by a maintainer other than the PR author', asyn
   assert.match(await h.skip.invoke({ reason: 'r', state: settledBy('issuecomment-70') }), /^ERROR: nothing was posted\..*by the PR's author/);
   assert.equal(h.stateBodies.length, 0);
   assert.equal(JSON.parse(await h.skip.invoke({ reason: 'r', state: settledBy('issuecomment-71') })).ok, true);
-  assert.match(h.stateBodies[0], /- Keep the error\? \[Settled by maint\]\(https:\/\/github\.com\/valkey-io\/valkey\/pull\/7#issuecomment-71\)\./);
+  assert.match(h.stateBodies[0], /- Keep the error\? \*\*Yes, keep the error\.\*\* \[Settled by maint\]\(https:\/\/github\.com\/valkey-io\/valkey\/pull\/7#issuecomment-71\)\./);
 });
 
 const failingStateWrite = async () => { throw new Error('Bad credentials'); };

@@ -26,12 +26,14 @@ const fullGuide = {
       context: 'The PR picks the error, so scripts that sent an empty list now fail.',
       location: 'src/networking.c:3840',
       settled_in: '',
+      outcome: '',
     },
     {
       question: 'Should this go to the release lines?',
       context: 'It changes a reply, which release lines usually avoid.',
       location: '',
       settled_in: 'issuecomment-123456',
+      outcome: 'No, keep it in unstable only.',
     },
   ],
   where_to_look: [
@@ -87,7 +89,7 @@ test('a full guide renders between the risk and the findings', () => {
   assert.ok(body.includes('```mermaid\nflowchart LR\n  A[CLIENT KILL] --> P[parseClientFiltersOrReply]\n  L[CLIENT LIST] --> P\n```'));
   assert.ok(body.includes('**Not verified by the bot**\n- The Tcl suites were not run.'));
   // Settled decisions fold into their own block, right under the open ones.
-  assert.ok(body.includes('scripts that sent an empty list now fail.\n\n<details>\n<summary>Settled decisions (1)</summary>\n\n- Should this go to the release lines? [Settled by maintainer1](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).\n\n</details>\n\n**Where to look**'));
+  assert.ok(body.includes('scripts that sent an empty list now fail.\n\n<details>\n<summary>Settled decisions (1)</summary>\n\n- Should this go to the release lines? **No, keep it in unstable only.** [Settled by maintainer1](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).\n\n</details>\n\n**Where to look**'));
   // The settled decision is not listed with the open ones.
   assert.equal(body.split('Should this go to the release lines?').length, 2);
 });
@@ -107,7 +109,7 @@ test('a guide with nothing for a maintainer says so in one line, with no details
 test('without the PR, nothing is tagged unchanged and a settled decision names its anchor', () => {
   const body = renderReviewState(state(), full, AT);
   assert.doesNotMatch(body, /\(unchanged\)/);
-  assert.ok(body.includes('- Should this go to the release lines? Settled in issuecomment-123456.'));
+  assert.ok(body.includes('- Should this go to the release lines? **No, keep it in unstable only.** Settled in issuecomment-123456.'));
   // An incomplete changed-file list tags nothing either.
   const capped = renderReviewState(state(), full, AT, { ...pr, changedFiles: null });
   assert.doesNotMatch(capped, /\(unchanged\)/);
@@ -118,7 +120,7 @@ test('guide text cannot add lines or leave its code spans', () => {
   const body = renderReviewState(state({
     guide: guide({
       effort_reason: `Short.${planted}`,
-      decisions: [{ question: `Q?${planted}`, context: 'c', location: 'src/a`b.c:3', settled_in: '' }],
+      decisions: [{ question: `Q?${planted}`, context: 'c', location: 'src/a`b.c:3', settled_in: '', outcome: '' }],
       where_to_look: [{ location: 'src/x.c:1', why: `Why.${planted}` }],
       not_verified: [`Tests.${planted}`],
     }),
@@ -138,7 +140,7 @@ test('a consistent guide is accepted, and the guide never changes what status ma
 });
 
 test('the guide caps are enforced', () => {
-  const d = (i, settled = '') => ({ question: `Q${i}?`, context: 'c', location: '', settled_in: settled });
+  const d = (i, settled = '') => ({ question: `Q${i}?`, context: 'c', location: '', settled_in: settled, outcome: settled ? 'Yes.' : '' });
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   // Decisions have no cap, open or settled: they build up over the reviews of a PR.
   assert.equal(validateReviewerGuide(guide({ decisions: [...many(12, (i) => d(i)), ...many(30, (i) => d(i, `issuecomment-${i}`))] })), null);
@@ -151,12 +153,12 @@ test('the guide caps are enforced', () => {
 });
 
 test('guide locations, anchors and the major-decision reason are checked', () => {
-  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: 'https://evil.example/x' }] })), /is not a GitHub anchor/);
-  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: 'issuecomment-12#x' }] })), /is not a GitHub anchor/);
+  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: 'https://evil.example/x', outcome: 'Yes.' }] })), /is not a GitHub anchor/);
+  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: 'issuecomment-12#x', outcome: 'Yes.' }] })), /is not a GitHub anchor/);
   for (const ok of ['issuecomment-1', 'discussion_r22', 'pullrequestreview-333']) {
-    assert.equal(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: ok }] })), null, ok);
+    assert.equal(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: ok, outcome: 'Yes.' }] })), null, ok);
   }
-  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: 'src/a.c', settled_in: '' }] })), /decisions location "src\/a.c" is not `path:line`/);
+  assert.match(validateReviewerGuide(guide({ decisions: [{ question: 'q', context: 'c', location: 'src/a.c', settled_in: '', outcome: '' }] })), /decisions location "src\/a.c" is not `path:line`/);
   assert.match(validateReviewerGuide(guide({ where_to_look: [{ location: 'the parser', why: 'w' }] })), /where_to_look location "the parser" is not `path:line`/);
   assert.match(validateReviewerGuide(guide({ major_decision: { flagged: true, reason: ' ' } })), /flagged but `reason` is empty/);
 });
@@ -176,8 +178,8 @@ test('the diagram is checked before it is rendered in a code fence', () => {
 });
 
 test('every open decision is shown and every settled one folds, however many build up', () => {
-  const open = Array.from({ length: 9 }, (_, i) => ({ question: `Open call ${i}?`, context: 'c', location: '', settled_in: '' }));
-  const settled = Array.from({ length: 14 }, (_, i) => ({ question: `Settled call ${i}?`, context: 'c', location: '', settled_in: `discussion_r${100 + i}` }));
+  const open = Array.from({ length: 9 }, (_, i) => ({ question: `Open call ${i}?`, context: 'c', location: '', settled_in: '', outcome: '' }));
+  const settled = Array.from({ length: 14 }, (_, i) => ({ question: `Settled call ${i}?`, context: 'c', location: '', settled_in: `discussion_r${100 + i}`, outcome: `Answer ${i}.` }));
   const body = renderReviewState(state({ guide: guide({ decisions: [...open, ...settled] }) }), full, AT, pr);
   assert.equal(validateReviewState(state({ guide: guide({ decisions: [...open, ...settled] }) })), null);
   assert.ok(body.includes('**Decisions for a maintainer (9)**'));
@@ -186,14 +188,14 @@ test('every open decision is shown and every settled one folds, however many bui
   const foldEnd = body.indexOf('</details>', fold);
   assert.ok(fold > body.indexOf('- Open call 8?'));
   for (let i = 0; i < 14; i++) {
-    const at = body.indexOf(`- Settled call ${i}? [Settled](https://github.com/valkey-io/valkey/pull/5785#discussion_r${100 + i}).`);
+    const at = body.indexOf(`- Settled call ${i}? **Answer ${i}.** [Settled](https://github.com/valkey-io/valkey/pull/5785#discussion_r${100 + i}).`);
     assert.ok(at > fold && at < foldEnd, `settled ${i}`);
   }
 });
 
 test('a guide whose decisions are all settled still says nothing open needs a call, and keeps the record folded', () => {
   const body = renderReviewState(state({
-    guide: { ...minimalGuide, decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: 'pullrequestreview-9' }] },
+    guide: { ...minimalGuide, decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: 'pullrequestreview-9', outcome: 'Yes.' }] },
   }), full, AT, pr);
   assert.doesNotMatch(body, /Decisions for a maintainer/);
   assert.ok(body.includes('<summary>Settled decisions (1)</summary>'));
@@ -207,7 +209,7 @@ test('only a maintainer other than the PR author settles a decision', () => {
   };
   const map = settlersByAnchor(ctx);
   assert.deepEqual([...map.keys()].sort(), ['discussion_r3', 'discussion_r4', 'issuecomment-5', 'issuecomment-6', 'pullrequestreview-1', 'pullrequestreview-2']);
-  const settled = (anchor) => guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: anchor }] });
+  const settled = (anchor) => guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: anchor, outcome: 'Yes.' }] });
   for (const ok of ['pullrequestreview-1', 'discussion_r4', 'issuecomment-6']) {
     assert.equal(validateSettledDecisions(settled(ok), map, 'author'), null, ok);
   }
@@ -216,7 +218,7 @@ test('only a maintainer other than the PR author settles a decision', () => {
   assert.match(validateSettledDecisions(settled('pullrequestreview-2'), map, 'author'), /drive-by, who is not a maintainer/);
   assert.match(validateSettledDecisions(settled('issuecomment-999'), map, 'author'), /names no review or comment on this PR/);
   // Open decisions need no settler.
-  assert.equal(validateSettledDecisions(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: '' }] }), new Map(), 'author'), null);
+  assert.equal(validateSettledDecisions(guide({ decisions: [{ question: 'q', context: 'c', location: '', settled_in: '', outcome: '' }] }), new Map(), 'author'), null);
   assert.equal(isMaintainer({ association: 'OWNER', bot: true }), false);
 });
 
@@ -225,4 +227,14 @@ test('a settler login is shown without an @, so the comment notifies nobody', ()
   const body = renderReviewState(state(), full, AT, { ...pr, settlers: odd });
   assert.ok(body.includes('[Settled by everyoneb](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456)'));
   assert.doesNotMatch(body, /@everyone/);
+});
+
+test('a settled decision says what was decided and by whom; an open one has no outcome yet', () => {
+  const one = (settled_in, outcome) => guide({ decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in, outcome }] });
+  assert.match(validateReviewerGuide(one('issuecomment-1', '')), /is settled but `outcome` is empty/);
+  assert.match(validateReviewerGuide(one('', 'Yes.')), /has an `outcome` but no `settled_in`/);
+  assert.match(validateReviewerGuide(one('issuecomment-1', 'y'.repeat(301))), /decisions outcome is 301 characters/);
+  assert.equal(validateReviewerGuide(one('issuecomment-123456', 'Yes, keep the syntax error.')), null);
+  const body = renderReviewState(state({ guide: one('issuecomment-123456', 'Yes, keep the **syntax** error.\n- planted') }), full, AT, pr);
+  assert.ok(body.includes('- Keep the error? **Yes, keep the syntax error. - planted** [Settled by maintainer1](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).'));
 });
