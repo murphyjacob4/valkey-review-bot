@@ -28,12 +28,12 @@ export function stripStateMarker(text: string): string {
 }
 
 /**
- * Caps on the reviewer guide. The guide points a maintainer at what needs
- * a person; past these it turns back into a list nobody reads.
+ * Caps on the reviewer guide's pointers. The guide points a maintainer at
+ * what needs a person; past these it turns back into a list nobody reads.
+ * Decisions have no cap: each one is a call a maintainer still owes, they
+ * build up over the reviews of a PR, and settled ones fold away.
  */
 export const GUIDE_LIMITS = {
-  decisions: 3,
-  settledDecisions: 10,
   whereToLook: 5,
   readingOrder: 6,
   notVerified: 3,
@@ -64,7 +64,7 @@ export const reviewerGuideSchema = z.object({
     context: z.string().min(1).describe('One short sentence: what each answer means, or what the PR picked and what it costs.'),
     location: z.string().describe('`path:line` where the choice shows in the code, or "" for a PR-wide choice.'),
     settled_in: z.string().default('').describe('Empty while the decision is open. Once a comment or review on this PR settles it, the GitHub anchor of that comment: `issuecomment-<id>`, `discussion_r<id>` or `pullrequestreview-<id>`, with the id the PR overview lists.'),
-  })).default([]).describe(`Choices the PR makes that a maintainer, not a reviewer, should own: user-visible behavior, defaults, compatibility, a new config or reply shape, scope. Not bugs: those are findings. Not your preferred alternative: that is \`direction\`. At most ${GUIDE_LIMITS.decisions} open. Carry over every decision from the previous state, and fill \`settled_in\` once one is settled.`),
+  })).default([]).describe(`Choices the PR makes that a maintainer, not a reviewer, should own: user-visible behavior, defaults, compatibility, a new config or reply shape, scope. Not bugs: those are findings. Not your preferred alternative: that is \`direction\`. Most important open decision first. Carry over every decision from the previous state, add any new one this review finds, and fill \`settled_in\` once one is settled. Settled decisions stay in the list.`),
   where_to_look: z.array(z.object({
     location: z.string().min(1).describe('`path:line` of the code to read. It may be outside the diff, such as a caller the change affects.'),
     why: z.string().min(1).describe('One short sentence: what a maintainer should check there that you could not settle.'),
@@ -120,15 +120,7 @@ export interface PrRef {
 /** Returns an error message when the guide breaks its caps or formats, else null. */
 export function validateReviewerGuide(guide: ReviewerGuide): string | null {
   const L = GUIDE_LIMITS;
-  const open = guide.decisions.filter((d) => !d.settled_in.trim());
-  const settled = guide.decisions.filter((d) => d.settled_in.trim());
-  if (open.length > L.decisions) {
-    return `guide.decisions has ${open.length} open decisions, more than ${L.decisions}. Keep the ${L.decisions} a maintainer most needs to make.`;
-  }
-  if (settled.length > L.settledDecisions) {
-    return `guide.decisions has ${settled.length} settled decisions, more than ${L.settledDecisions}. Drop the oldest settled ones.`;
-  }
-  for (const d of settled) {
+  for (const d of guide.decisions.filter((x) => x.settled_in.trim())) {
     if (!SETTLED_IN.test(d.settled_in.trim())) {
       return `guide.decisions settled_in "${oneLine(d.settled_in).slice(0, 80)}" is not a GitHub anchor. Use \`issuecomment-<id>\`, \`discussion_r<id>\` or \`pullrequestreview-<id>\` with an id from the PR overview, or leave it empty while the decision is open.`;
     }
@@ -412,9 +404,10 @@ function settledLink(anchor: string, pr: PrRef | null): string {
 }
 
 /**
- * The reviewer guide: what a maintainer needs to review the PR. The
- * decisions and the places to look are shown, the rest is folded into a
- * details block so the comment stays short.
+ * The reviewer guide: what a maintainer needs to review the PR. Every open
+ * decision and the places to look are shown. Settled decisions fold into
+ * their own details block under the open ones, and the rest into another,
+ * so the comment stays short however long the PR runs.
  */
 function renderReviewerGuide(guide: ReviewerGuide, pr: PrRef | null): string[] {
   const lines: string[] = ['#### Reviewer guide', ''];
@@ -433,6 +426,11 @@ function renderReviewerGuide(guide: ReviewerGuide, pr: PrRef | null): string[] {
       lines.push(`- ${where}${oneLine(d.question)} ${oneLine(d.context)}`);
     }
     lines.push('');
+  }
+  if (settled.length > 0) {
+    lines.push('<details>', `<summary>Settled decisions (${settled.length})</summary>`, '');
+    for (const d of settled) lines.push(`- ${oneLine(d.question)} ${settledLink(d.settled_in, pr)}.`);
+    lines.push('', '</details>', '');
   }
   if (guide.where_to_look.length > 0) {
     lines.push('**Where to look**');
@@ -462,12 +460,6 @@ function renderReviewerGuide(guide: ReviewerGuide, pr: PrRef | null): string[] {
     parts.push('not verified');
     more.push('**Not verified by the bot**');
     for (const n of guide.not_verified) more.push(`- ${oneLine(n)}`);
-    more.push('');
-  }
-  if (settled.length > 0) {
-    parts.push('settled decisions');
-    more.push(`**Settled decisions (${settled.length})**`);
-    for (const d of settled) more.push(`- ${oneLine(d.question)} ${settledLink(d.settled_in, pr)}.`);
     more.push('');
   }
   if (more.length > 0) {

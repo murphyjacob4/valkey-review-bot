@@ -81,10 +81,11 @@ test('a full guide renders between the risk and the findings', () => {
   assert.ok(body.includes('**Decisions for a maintainer (1)**\n- `src/networking.c:3840` Should CLIENT KILL ID with no IDs be a syntax error rather than match nothing? The PR picks the error, so scripts that sent an empty list now fail.'));
   assert.ok(body.includes('**Where to look**\n- `src/networking.c:3851` The NOT-ID'));
   assert.ok(body.includes('- `src/server.c:120` (unchanged) A caller outside the diff'));
-  assert.ok(body.includes('<details>\n<summary>Reading order, change diagram, not verified, settled decisions</summary>\n\n**Reading order**\n1. `src/networking.c` The parser'));
+  assert.ok(body.includes('<details>\n<summary>Reading order, change diagram, not verified</summary>\n\n**Reading order**\n1. `src/networking.c` The parser'));
   assert.ok(body.includes('```mermaid\nflowchart LR\n  A[CLIENT KILL] --> P[parseClientFiltersOrReply]\n  L[CLIENT LIST] --> P\n```'));
   assert.ok(body.includes('**Not verified by the bot**\n- The Tcl suites were not run.'));
-  assert.ok(body.includes('- Should this go to the release lines? [settled here](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).'));
+  // Settled decisions fold into their own block, right under the open ones.
+  assert.ok(body.includes('scripts that sent an empty list now fail.\n\n<details>\n<summary>Settled decisions (1)</summary>\n\n- Should this go to the release lines? [settled here](https://github.com/valkey-io/valkey/pull/5785#issuecomment-123456).\n\n</details>\n\n**Where to look**'));
   // The settled decision is not listed with the open ones.
   assert.equal(body.split('Should this go to the release lines?').length, 2);
 });
@@ -137,9 +138,9 @@ test('a consistent guide is accepted, and the guide never changes what status ma
 test('the guide caps are enforced', () => {
   const d = (i, settled = '') => ({ question: `Q${i}?`, context: 'c', location: '', settled_in: settled });
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-  assert.match(validateReviewerGuide(guide({ decisions: many(GUIDE_LIMITS.decisions + 1, (i) => d(i)) })), /4 open decisions, more than 3/);
-  assert.equal(validateReviewerGuide(guide({ decisions: [...many(3, (i) => d(i)), ...many(10, (i) => d(i, `issuecomment-${i}`))] })), null);
-  assert.match(validateReviewerGuide(guide({ decisions: many(11, (i) => d(i, `issuecomment-${i}`)) })), /11 settled decisions, more than 10/);
+  // Decisions have no cap, open or settled: they build up over the reviews of a PR.
+  assert.equal(validateReviewerGuide(guide({ decisions: [...many(12, (i) => d(i)), ...many(30, (i) => d(i, `issuecomment-${i}`))] })), null);
+  assert.equal(GUIDE_LIMITS.decisions, undefined);
   assert.match(validateReviewerGuide(guide({ where_to_look: many(6, (i) => ({ location: `src/a.c:${i + 1}`, why: 'w' })) })), /6 entries, more than 5/);
   assert.match(validateReviewerGuide(guide({ reading_order: many(7, (i) => ({ location: 'src/a.c', note: `n${i}` })) })), /7 steps, more than 6/);
   assert.match(validateReviewerGuide(guide({ not_verified: ['a', 'b', 'c', 'd'] })), /4 entries, more than 3/);
@@ -170,4 +171,28 @@ test('the diagram is checked before it is rendered in a code fence', () => {
   assert.match(validateReviewerGuide(guide({ diagram: 'flowchart LR\n  A --> B <!-- x -->' })), /HTML comments/);
   const tall = ['flowchart TD', ...Array.from({ length: 40 }, (_, i) => `  N${i} --> N${i + 1}`)].join('\n');
   assert.match(validateReviewerGuide(guide({ diagram: tall })), /41 lines/);
+});
+
+test('every open decision is shown and every settled one folds, however many build up', () => {
+  const open = Array.from({ length: 9 }, (_, i) => ({ question: `Open call ${i}?`, context: 'c', location: '', settled_in: '' }));
+  const settled = Array.from({ length: 14 }, (_, i) => ({ question: `Settled call ${i}?`, context: 'c', location: '', settled_in: `discussion_r${100 + i}` }));
+  const body = renderReviewState(state({ guide: guide({ decisions: [...open, ...settled] }) }), full, AT, pr);
+  assert.equal(validateReviewState(state({ guide: guide({ decisions: [...open, ...settled] }) })), null);
+  assert.ok(body.includes('**Decisions for a maintainer (9)**'));
+  for (let i = 0; i < 9; i++) assert.ok(body.includes(`- Open call ${i}? c`), `open ${i}`);
+  const fold = body.indexOf('<summary>Settled decisions (14)</summary>');
+  const foldEnd = body.indexOf('</details>', fold);
+  assert.ok(fold > body.indexOf('- Open call 8?'));
+  for (let i = 0; i < 14; i++) {
+    const at = body.indexOf(`- Settled call ${i}? [settled here](https://github.com/valkey-io/valkey/pull/5785#discussion_r${100 + i}).`);
+    assert.ok(at > fold && at < foldEnd, `settled ${i}`);
+  }
+});
+
+test('a guide whose decisions are all settled still says nothing open needs a call, and keeps the record folded', () => {
+  const body = renderReviewState(state({
+    guide: { ...minimalGuide, decisions: [{ question: 'Keep the error?', context: 'c', location: '', settled_in: 'pullrequestreview-9' }] },
+  }), full, AT, pr);
+  assert.doesNotMatch(body, /Decisions for a maintainer/);
+  assert.ok(body.includes('<summary>Settled decisions (1)</summary>'));
 });

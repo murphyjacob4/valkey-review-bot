@@ -722,10 +722,11 @@ findings or a non-empty `direction`, `needs_work` with neither, and a
 `needed` backport with no branches or with branches outside the maintained
 release lines found for this run. The guide never enters that check: an
 open decision or a major-decision flag does not change `status`.
-`validateReviewerGuide` holds the guide to `GUIDE_LIMITS`: at most 3 open
-and 10 settled decisions, 5 `where_to_look` entries, 6 `reading_order`
-steps and 3 `not_verified` entries, each sentence at most 300 characters,
-a `path:line` location for every place to look and every decision that
+`validateReviewerGuide` holds the guide to `GUIDE_LIMITS`: 5
+`where_to_look` entries, 6 `reading_order` steps and 3 `not_verified`
+entries, each sentence at most 300 characters. Decisions have no cap: they
+build up over the reviews of a PR, and settled ones stay in the list. It
+also requires a `path:line` location for every place to look and every decision that
 names one, and a `reason` on a flagged major decision. `settled_in` is
 empty while a decision is open; once a comment or review settles it, it is
 that comment's GitHub anchor (`issuecomment-<id>`, `discussion_r<id>` or
@@ -739,12 +740,15 @@ terminal call with the reason, like any other invalid state.
 `renderReviewState` produces the comment,
 so its shape is the same across runs and models. The guide renders under
 "Reviewer guide": the major-decision flag with its reason and a note that
-it looks like it needs TSC consensus, never an @mention; the effort; the
-open decisions; and the places to look. A place in a file the PR does not
+it looks like it needs TSC consensus, never an @mention; the effort; every
+open decision, with the settled ones folded into their own `<details>`
+block below them; and the places to look. A place in a file the PR does not
 change gets "(unchanged)", when GitHub listed every changed file. Reading
-order, the diagram (a `mermaid` code block, which GitHub renders), the
-unverified checks and the settled decisions fold into one `<details>`
-block. The runtime builds each settled decision's link from the PR and the
+order, the diagram (a `mermaid` code block, which GitHub renders) and the
+unverified checks fold into one more `<details>` block. A long-running PR
+can grow its decision list until the rendered state reaches the
+60,000-character cap, which fails the terminal call like any other
+oversized state. The runtime builds each settled decision's link from the PR and the
 anchor, so model text never supplies a URL. Its last line is an HTML
 comment that only the runtime writes, after all model text:
 `<!-- valkey-reviewer:heads {"head":...,"base":...,"full_review":...,"full_review_base":...,"open_locations":[...]} -->`
